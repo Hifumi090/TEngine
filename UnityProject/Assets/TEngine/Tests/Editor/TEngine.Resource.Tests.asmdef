@@ -2,6 +2,7 @@
     "name": "TEngine.Resource.Tests",
     "references": [
         "TEngine.Runtime",
+        "GameLogic",
         "UniTask",
         "YooAsset",
         "UnityEngine.UI"

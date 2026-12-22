@@ -30,6 +30,13 @@ public class GameModule
     private static IFsmModule _fsm;
 
     /// <summary>
+    /// 获取实体组件系统模块。
+    /// </summary>
+    public static IEcsModule Ecs => _ecs ??= Get<IEcsModule>();
+
+    private static IEcsModule _ecs;
+
+    /// <summary>
     /// 流程管理模块。
     /// </summary>
     public static IProcedureModule Procedure => _procedure ??= Get<IProcedureModule>();
@@ -99,6 +106,7 @@ public class GameModule
             
         _debugger = null;
         _fsm = null;
+        _ecs = null;
         _procedure = null;
         _resource = null;
         _audio = null;

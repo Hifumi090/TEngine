@@ -143,9 +143,12 @@ namespace TEngine
             ModuleSystem.Update(GameTime.deltaTime, GameTime.unscaledDeltaTime);
         }
 
+        internal static event Action FixedUpdateEvent;
+
         private void FixedUpdate()
         {
             GameTime.StartFrame();
+            FixedUpdateEvent?.Invoke();
         }
 
         private void LateUpdate()
