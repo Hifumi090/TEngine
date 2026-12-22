@@ -21,6 +21,23 @@ namespace TEngine
 
         private static bool _isExecuteListDirty;
 
+#if UNITY_EDITOR
+        /// <summary>供编辑器调试工具查询已初始化的模块，不触发创建。</summary>
+        public static bool TryGetModule<T>(out T module) where T : class
+        {
+            foreach (var current in _modules)
+            {
+                if (current is T existing)
+                {
+                    module = existing;
+                    return true;
+                }
+            }
+            module = null;
+            return false;
+        }
+#endif
+
         /// <summary>
         /// 所有游戏框架模块轮询。
         /// </summary>

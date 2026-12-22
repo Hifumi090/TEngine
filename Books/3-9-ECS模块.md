@@ -53,6 +53,16 @@ GameModule.Ecs.DestroyNode(1);
 - 调用 `EcsObject.Destroy(actor)` 销毁单个实体树。节点销毁时先退出事件和帧调度，再递归释放实体及组件。由系统申请的资源和订阅仍需在对应 `IDestroy` 中配对释放。`GameModule.Shutdown()` 只清空缓存，全局模块清理由 `ModuleSystem.Shutdown()` 执行。
 - 系统构造和生命周期注册使用反射。IL2CPP 需保留相关类型和方法，并对目标平台验证裁剪和 HybridCLR 泛型。
 
+## Odin 运行时调试器
+
+启用 `ODIN_INSPECTOR` 后打开 **TEngine → Debugger → ECS Debugger**。进入 Play Mode，在业务中创建节点。窗口只查询已注册的模块；没有节点时不会自动创建示例数据。
+
+- 左侧按节点、子实体和组件展开。搜索框可按实体 ID、类型名、组件名、系统名过滤。点击组件查看 Odin 可见字段，字段只读。
+- 右侧点选节点查看轮询队列和系统数。展开「系统」选择具体系统，查看目标类型及 `Update`、`FixedUpdate` 各自成功完成的回调次数。按实体累计，不是帧数或耗时；系统重新注册后重新计数。
+- 工具栏实体数不含根节点，组件数含根节点上的组件。每 0.25 秒检查一次结构变化；可在暂停时检查状态或点击「刷新」。关闭窗口或退出 Play Mode 释放检查器引用。
+
+调试窗口、查询接口和调用计数仅在 Editor 编译。调试器不会为业务对象增加 Odin 序列化基类，也不会主动驱动系统。
+
 ## 来源与验证
 
 基于 [m969/EcsNode 的运行核心](https://github.com/m969/EcsNode/tree/6a2630fd1f761668da45e3dd3c923c096d0dae43/UnityApp/Assets/App.ThirdParty/EcsNode)，保留 [MIT 许可证](../UnityProject/Assets/TEngine/Runtime/Module/EcsModule/EcsNode/LICENSE)。未导入示例游戏、ETTask、编辑器插件和独立构建链。上游静态事件总线改为模块持有；系统注册使用显式类型列表，不依赖示例项目的过滤器或代码织入。

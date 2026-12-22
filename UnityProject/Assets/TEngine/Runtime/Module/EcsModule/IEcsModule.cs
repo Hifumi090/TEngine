@@ -8,6 +8,11 @@ namespace TEngine
     /// </summary>
     public interface IEcsModule
     {
+#if UNITY_EDITOR
+        /// <summary>将当前节点复制到调试器的缓冲区，不暴露可修改的注册表。</summary>
+        void GetDebugNodes(System.Collections.Generic.List<EcsNode> results);
+#endif
+
         /// <summary>按传入顺序注册系统并初始化节点。节点类型编号占 14 位，不能重复。</summary>
         EcsNode CreateNode(ushort typeId, params Type[] systemTypes);
 

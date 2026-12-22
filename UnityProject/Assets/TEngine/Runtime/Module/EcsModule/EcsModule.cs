@@ -13,6 +13,14 @@ namespace TEngine
         private readonly EventBus _events = new EventBus();
         private bool _active;
 
+#if UNITY_EDITOR
+        public void GetDebugNodes(System.Collections.Generic.List<EcsNode> results)
+        {
+            results.Clear();
+            results.AddRange(_events.Nodes);
+        }
+#endif
+
         public override void OnInit()
         {
             if (_active)

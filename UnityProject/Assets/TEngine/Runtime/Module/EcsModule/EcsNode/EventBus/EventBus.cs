@@ -11,6 +11,10 @@ namespace ECS
     {
         private EcsNode[] _nodes = Array.Empty<EcsNode>();
 
+#if UNITY_EDITOR
+        internal EcsNode[] Nodes => _nodes;
+#endif
+
         internal EcsNode GetNode(ushort typeId)
         {
             foreach (var node in _nodes)

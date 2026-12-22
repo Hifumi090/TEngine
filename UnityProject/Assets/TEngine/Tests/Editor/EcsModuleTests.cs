@@ -74,6 +74,92 @@ public sealed class EcsModuleTests
         ecs.DestroyNode(2);
     }
 
+#if ODIN_INSPECTOR
+    [UnityTest]
+    public IEnumerator DebuggerTracksLiveObjectsWithoutCreatingModules()
+    {
+        SpriteTestSceneState.Capture(SceneKey);
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        try
+        {
+            yield return new EnterPlayMode();
+            VerifyDebugger();
+            yield return new ExitPlayMode();
+        }
+        finally
+        {
+            if (!EditorApplication.isPlaying) SpriteTestSceneState.Restore(SceneKey);
+        }
+    }
+
+    private static void VerifyDebugger()
+    {
+        // 通过窗口类型名访问 Editor 工具，避免测试程序集强制引用可选的 Odin DLL。
+        var type = System.Type.GetType("TEngine.Editor.EcsDebuggerWindow, TEngine.Editor", true);
+        var window = ScriptableObject.CreateInstance(type);
+        const System.Reflection.BindingFlags flags =
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var refresh = type.GetMethod("Refresh", flags);
+        var menu = type.GetField("_menu", flags);
+        var selected = type.GetField("_selected", flags);
+        var inspector = type.GetField("_inspector", flags);
+        Assert.IsFalse(ModuleSystem.TryGetModule<IEcsModule>(out _));
+        try
+        {
+            refresh.Invoke(window, null);
+            Assert.IsFalse(ModuleSystem.TryGetModule<IEcsModule>(out _));
+            var ecs = GameModule.Ecs;
+            var node = ecs.CreateNode(123, typeof(ActorSystem), typeof(HealthSystem));
+            var actor = node.AddChild<Actor>();
+            var child = actor.AddChild<Actor>();
+            var health = child.AddComponent<Health>();
+            refresh.Invoke(window, null);
+            var tree = menu.GetValue(window);
+            Assert.NotNull(tree);
+            var items = (System.Collections.IEnumerable)tree.GetType().GetMethod("EnumerateTree",
+                new[] { typeof(bool) }).Invoke(tree, new object[] { false });
+            object componentItem = null;
+            foreach (var item in items)
+            {
+                if (ReferenceEquals(item.GetType().GetProperty("Value").GetValue(item), health))
+                    componentItem = item;
+            }
+            Assert.NotNull(componentItem);
+            componentItem.GetType().GetMethod("Select").Invoke(componentItem, new object[] { false });
+            type.GetMethod("Select", flags).Invoke(window, new object[] { health });
+            var properties = inspector.GetValue(window);
+            Assert.NotNull(properties);
+            health.Value++;
+            refresh.Invoke(window, null);
+            Assert.AreSame(tree, menu.GetValue(window), "字段变化不应重建整棵树");
+            properties.GetType().GetMethod("UpdateTree").Invoke(properties, null);
+            var field = properties.GetType().GetMethod("GetPropertyAtPath", new[] { typeof(string) })
+                .Invoke(properties, new object[] { nameof(Health.Value) });
+            Assert.NotNull(field, "Odin 必须能读取组件业务字段");
+            var entry = field.GetType().GetProperty("ValueEntry").GetValue(field);
+            var entryType = tree.GetType().Assembly.GetType("Sirenix.OdinInspector.Editor.IPropertyValueEntry");
+            Assert.AreEqual(health.Value, entryType.GetProperty("WeakSmartValue").GetValue(entry));
+            child.RemoveComponent<Health>();
+            refresh.Invoke(window, null);
+            Assert.AreNotSame(health, selected.GetValue(window));
+            Assert.IsNull(inspector.GetValue(window));
+            ecs.DestroyNode(123);
+            var replacement = ecs.CreateNode(123);
+            refresh.Invoke(window, null);
+            Assert.AreSame(replacement, selected.GetValue(window));
+            ecs.DestroyNode(123);
+            refresh.Invoke(window, null);
+            Assert.IsNull(menu.GetValue(window));
+        }
+        finally
+        {
+            Object.DestroyImmediate(window);
+            GameModule.Shutdown();
+            ModuleSystem.Shutdown();
+        }
+    }
+#endif
+
     [UnityTest]
     public IEnumerator FrameworkDrivesNodesAndReleasesThemOnShutdown()
     {
@@ -104,6 +190,8 @@ public sealed class EcsModuleTests
             yield return null;
             Assert.Greater(actor.Frames, 0);
             Assert.Greater(child.FixedFrames, 0);
+            Assert.AreEqual(actor.Frames + child.Frames, node.AllUpdateSystems[typeof(Actor)][0].FrameCalls);
+            Assert.AreEqual(actor.FixedFrames + child.FixedFrames, node.AllFixedUpdateSystems[typeof(Actor)][0].FrameCalls);
             Assert.IsTrue(ecs.DestroyNode(1));
             Assert.IsFalse(ecs.DestroyNode(1));
             Assert.IsNull(ecs.GetNode(1));

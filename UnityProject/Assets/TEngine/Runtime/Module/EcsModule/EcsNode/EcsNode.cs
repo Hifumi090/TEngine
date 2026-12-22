@@ -9,6 +9,10 @@ namespace ECS
     {
         public IEcsSystem System { get; set; }
         public MethodInfo Action { get; set; }
+#if UNITY_EDITOR
+        /// <summary>当前注册周期内成功完成的帧回调次数，按实体累计。</summary>
+        public long FrameCalls { get; internal set; }
+#endif
     }
 
     public class EcsNode : EcsEntity
@@ -412,6 +416,9 @@ namespace ECS
                 // 兼容直接实现 IEcsEntitySystem 的上游系统。
                 info.Action.Invoke(info.System, new object[] { entity });
             }
+#if UNITY_EDITOR
+            info.FrameCalls++;
+#endif
         }
     }
 }
