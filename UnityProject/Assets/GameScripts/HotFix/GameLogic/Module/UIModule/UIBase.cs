@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading;
 using Cysharp.Threading.Tasks;
+using DG.Tweening;
 using TEngine;
 using UnityEngine;
 #if ENABLE_OBFUZ
@@ -115,6 +117,40 @@ namespace GameLogic
         /// </summary>
         internal readonly List<UIWidget> ListChild = new List<UIWidget>();
 
+        private CancellationTokenSource _tweenLifetime;
+
+        /// <summary>
+        /// 等待本次显示期间的动画。隐藏或销毁时终止动画，并取消等待。
+        /// 组合动画请传入最外层 Sequence，不要重复绑定子动画。
+        /// </summary>
+        protected UniTask PlayTweenAsync(Tween tween)
+        {
+            _tweenLifetime ??= new CancellationTokenSource();
+            return tween.ToUniTask(TweenCancelBehaviour.KillAndCancelAwait, _tweenLifetime.Token);
+        }
+
+        internal void CancelVisibleTweens()
+        {
+            CancelOwnTweens();
+            // 取消会同步恢复等待中的业务代码，期间子节点可能被移除。
+            if (ListChild.Count == 0) return;
+            foreach (var child in ListChild.ToArray())
+            {
+                child.CancelVisibleTweens();
+            }
+        }
+
+        private void CancelOwnTweens()
+        {
+            var lifetime = _tweenLifetime;
+            _tweenLifetime = null;
+            if (lifetime == null) return;
+            using (lifetime)
+            {
+                lifetime.Cancel();
+            }
+        }
+
         /// <summary>
         /// 存在Update更新的UI子组件列表。
         /// </summary>
@@ -188,6 +224,7 @@ namespace GameLogic
 
         internal void CallDestroy()
         {
+            CancelOwnTweens();
             OnDestroy();
         }
 
@@ -593,7 +630,7 @@ namespace GameLogic
             {
                 var icon = removeIcon[index];
                 listIcon.Remove(icon);
-                icon.OnDestroy();
+                icon.CallDestroy();
                 icon.OnDestroyWidget();
                 ListChild.Remove(icon);
                 if (icon.gameObject != null)

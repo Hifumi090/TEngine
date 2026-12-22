@@ -8,6 +8,9 @@
 /[Bb]uild/
 /[Bb]uilds/
 /[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/.agents/skills/unity-cli/
+/.claude/skills/unity-cli/
 /[Mm]emoryCaptures/
 /[Aa]ssets/StreamingAssets
 /[Aa]ssets/StreamingAssets.meta

@@ -64,6 +64,7 @@ namespace GameLogic
             set
             {
                 gameObject.SetActive(value);
+                if (!value) CancelVisibleTweens();
                 OnSetVisible(value);
             }
         }
@@ -220,6 +221,7 @@ namespace GameLogic
             if (!visible)
             {
                 gameObject.SetActive(false);
+                CancelVisibleTweens();
             }
             else
             {
@@ -287,7 +289,7 @@ namespace GameLogic
 
             foreach (var uiChild in ListChild)
             {
-                uiChild.OnDestroy();
+                uiChild.CallDestroy();
                 uiChild.OnDestroyWidget();
             }
 
@@ -305,7 +307,7 @@ namespace GameLogic
             if (_parent != null)
             {
                 _parent.ListChild.Remove(this);
-                OnDestroy();
+                CallDestroy();
                 OnDestroyWidget();
             }
         }

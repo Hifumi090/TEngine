@@ -177,6 +177,7 @@ namespace GameLogic
 
                     // 交互设置
                     Interactable = value;
+                    if (!value) CancelVisibleTweens();
 
                     // 虚函数
                     if (_isCreate)
@@ -440,7 +441,7 @@ namespace GameLogic
             // 注销回调函数
             _prepareCallback = null;
 
-            OnDestroy();
+            CallDestroy();
 
             // 销毁面板对象
             if (_panel != null)
