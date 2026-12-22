@@ -326,12 +326,7 @@ namespace TEngine
             #region FindObjectOfType
             public static T FindObjectOfType<T>() where T : UnityEngine.Object
             {
-#if UNITY_6000_0_OR_NEWER
-                return UnityEngine.Object.FindFirstObjectByType<T>();
-#else
-                return UnityEngine.Object.FindObjectOfType<T>();
-
-#endif
+                return UnityEngine.Object.FindAnyObjectByType<T>();
             }
 
             #endregion

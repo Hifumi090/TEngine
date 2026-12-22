@@ -510,7 +510,11 @@ namespace HtmlToUGUI
                 : null;
             if (selectedCanvas != null) return selectedCanvas;
 
-            Canvas[] canvases = FindObjectsOfType<Canvas>(true);
+#if UNITY_6000_7_OR_NEWER
+            Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include);
+#else
+            Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.InstanceID);
+#endif
             return canvases
                 .OrderByDescending(c => c.isRootCanvas)
                 .ThenBy(c => c.gameObject.scene.IsValid() ? 0 : 1)
@@ -530,7 +534,7 @@ namespace HtmlToUGUI
             scaler.referenceResolution = GetSelectedReferenceResolution();
             scaler.matchWidthOrHeight = 0.5f;
 
-            if (FindObjectOfType<EventSystem>() == null)
+            if (FindAnyObjectByType<EventSystem>() == null)
             {
                 GameObject eventSystemGo = new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
                 Undo.RegisterCreatedObjectUndo(eventSystemGo, "Create EventSystem");
@@ -1565,7 +1569,7 @@ namespace HtmlToUGUI
                         txt.color = fontColor;
                         txt.fontSize = fontSize;
                         txt.alignment = ParseTextAlign(nodeData.textAlign);
-                        txt.enableWordWrapping = isMultiLine;
+                        SetWordWrapping(txt, isMultiLine);
                         txt.overflowMode = isMultiLine ? TextOverflowModes.Truncate : TextOverflowModes.Overflow;
                         txt.raycastTarget = false;
                     }
@@ -1598,7 +1602,7 @@ namespace HtmlToUGUI
                         btnTxt.color = fontColor;
                         btnTxt.fontSize = fontSize;
                         btnTxt.alignment = ParseTextAlign(nodeData.textAlign);
-                        btnTxt.enableWordWrapping = false;
+                        SetWordWrapping(btnTxt, false);
                         btnTxt.overflowMode = TextOverflowModes.Overflow;
                         btnTxt.raycastTarget = false;
                     }
@@ -1650,14 +1654,14 @@ namespace HtmlToUGUI
                         phTxt.color = phColor;
                         phTxt.fontSize = fontSize;
                         phTxt.alignment = ParseTextAlign(nodeData.textAlign);
-                        phTxt.enableWordWrapping = false;
+                        SetWordWrapping(phTxt, false);
                         phTxt.raycastTarget = false;
 
                         TextMeshProUGUI inTxt = textGo.AddComponent<TextMeshProUGUI>();
                         inTxt.color = fontColor;
                         inTxt.fontSize = fontSize;
                         inTxt.alignment = ParseTextAlign(nodeData.textAlign);
-                        inTxt.enableWordWrapping = false;
+                        SetWordWrapping(inTxt, false);
                         inTxt.raycastTarget = false;
 
                         inputField.textViewport = textAreaGo.GetComponent<RectTransform>();
@@ -1727,7 +1731,7 @@ namespace HtmlToUGUI
                         tLblTxt.color = fontColor;
                         tLblTxt.fontSize = fontSize;
                         tLblTxt.alignment = TextAlignmentOptions.MidlineLeft;
-                        tLblTxt.enableWordWrapping = false;
+                        SetWordWrapping(tLblTxt, false);
                     }
 
                     toggle.targetGraphic = tBgImg;
@@ -1857,13 +1861,13 @@ namespace HtmlToUGUI
                         dLblTxt.color = fontColor;
                         dLblTxt.fontSize = fontSize;
                         dLblTxt.alignment = TextAlignmentOptions.MidlineLeft;
-                        dLblTxt.enableWordWrapping = false;
+                        SetWordWrapping(dLblTxt, false);
 
                         TextMeshProUGUI itemLblTxt = itemLblGo.AddComponent<TextMeshProUGUI>();
                         itemLblTxt.color = Color.black;
                         itemLblTxt.fontSize = fontSize;
                         itemLblTxt.alignment = TextAlignmentOptions.MidlineLeft;
-                        itemLblTxt.enableWordWrapping = false;
+                        SetWordWrapping(itemLblTxt, false);
 
                         dropdown.targetGraphic = dBgImg;
                         dropdown.template = templateRect;
@@ -1885,6 +1889,15 @@ namespace HtmlToUGUI
                     Debug.LogWarning($"[HtmlToUGUIBaker] 未知节点类型: {nodeData.type}");
                     return go.transform;
             }
+        }
+
+        private static void SetWordWrapping(TMP_Text text, bool wrap)
+        {
+#if UNITY_6000_0_OR_NEWER
+            text.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+#else
+            text.enableWordWrapping = wrap;
+#endif
         }
 
         private TextAlignmentOptions ParseTextAlign(string alignStr)

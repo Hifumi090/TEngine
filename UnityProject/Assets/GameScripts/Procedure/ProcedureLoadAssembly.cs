@@ -153,7 +153,7 @@ namespace Procedure
         {
             _hotfixAssemblyList.Clear();
             Assembly mainLogicAssembly = null;
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var assembly in Utility.Assembly.GetAssemblies())
             {
                 if (string.Compare(_setting.LogicMainDllName, $"{assembly.GetName().Name}.dll",
                         StringComparison.Ordinal) == 0)
@@ -196,7 +196,12 @@ namespace Procedure
 
             try
             {
+#if UNITY_6000_7_OR_NEWER && !ENABLE_IL2CPP
+                var assembly = UnityEngine.Assemblies.CurrentAssemblies.LoadFromBytes(textAsset.bytes);
+#else
+                // HybridCLR uses the IL2CPP Assembly.Load entry point.
                 var assembly = Assembly.Load(textAsset.bytes);
+#endif
                 if (string.Compare(_setting.LogicMainDllName, assetName, StringComparison.Ordinal) == 0)
                 {
                     _mainLogicAssembly = assembly;

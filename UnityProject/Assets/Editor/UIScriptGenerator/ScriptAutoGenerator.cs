@@ -649,7 +649,7 @@ namespace TEngine.Editor.UI
             type = Type.GetType(enumName);
             if (type != null) return type;
 
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            foreach (var assembly in Utility.Assembly.GetAssemblies())
             {
                 type = assembly.GetType(enumName);
                 if (type != null) return type;

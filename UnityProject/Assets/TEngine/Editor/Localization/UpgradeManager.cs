@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using TEngine.Editor;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -112,10 +113,8 @@ namespace TEngine.Localization
 
 		static void EnablePluginsOnPlatform( BuildTargetGroup Platform )
 		{
-			string Settings = PlayerSettings.GetScriptingDefineSymbolsForGroup(Platform );
-			
 			bool HasChanged = false;
-			List<string> symbols = new List<string>( Settings.Split(';'));
+			List<string> symbols = new List<string>(ScriptingDefineSymbols.GetScriptingDefineSymbols(Platform));
 			
 			HasChanged |= UpdateSettings("NGUI",  "NGUIDebug",  	  			"", ref symbols);
 			HasChanged |= UpdateSettings("DFGUI", "dfPanel", 	  				"", ref symbols);
@@ -127,13 +126,7 @@ namespace TEngine.Localization
 			{
 				try
 				{
-					Settings = string.Empty;
-					for (int i=0,imax=symbols.Count; i<imax; ++i)
-					{
-						if (i>0) Settings += ";";
-						Settings += symbols[i];
-					}
-					PlayerSettings.SetScriptingDefineSymbolsForGroup(Platform, Settings );
+					ScriptingDefineSymbols.SetScriptingDefineSymbols(Platform, symbols.ToArray());
 				}
 				catch (Exception)
 				{
@@ -149,7 +142,7 @@ namespace TEngine.Localization
 
 				if (!string.IsNullOrEmpty( AssemblyType ))
 				{
-					var rtype = AppDomain.CurrentDomain.GetAssemblies()
+					var rtype = Utility.Assembly.GetAssemblies()
 								.Where( assembly => assembly.FullName.Contains(AssemblyType) )
 								.Select( assembly => assembly.GetType( mType, false ) )
 								.Where( t => t!=null )

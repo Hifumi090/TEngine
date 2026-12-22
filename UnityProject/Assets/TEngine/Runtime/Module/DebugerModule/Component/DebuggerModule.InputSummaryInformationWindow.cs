@@ -11,7 +11,11 @@ namespace TEngine
                 GUILayout.Label("<b>Input Summary Information</b>");
                 GUILayout.BeginVertical("box");
                 {
+#if UNITY_6000_7_OR_NEWER
+                    DrawItem("Back Button Leaves App", Application.backButtonLeavesApp.ToString());
+#else
                     DrawItem("Back Button Leaves App", Input.backButtonLeavesApp.ToString());
+#endif
                     DrawItem("Device Orientation", Input.deviceOrientation.ToString());
                     DrawItem("Mouse Present", Input.mousePresent.ToString());
                     DrawItem("Mouse Position", Input.mousePosition.ToString());

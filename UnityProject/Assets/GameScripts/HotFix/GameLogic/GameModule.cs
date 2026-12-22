@@ -1,6 +1,5 @@
 ﻿using GameLogic;
 using TEngine;
-using Object = UnityEngine.Object;
 
 public class GameModule
 {
@@ -9,13 +8,7 @@ public class GameModule
     /// <summary>
     /// 获取游戏基础模块。
     /// </summary>
-    public static RootModule Base
-    {
-        get => _base ??= Object.FindObjectOfType<RootModule>();
-        private set => _base = value;
-    }
-
-    private static RootModule _base;
+    public static RootModule Base => RootModule.Instance;
 
     /// <summary>
     /// 获取调试模块。
@@ -104,7 +97,6 @@ public class GameModule
     {
         Log.Info("GameModule Shutdown");
             
-        _base = null;
         _debugger = null;
         _fsm = null;
         _procedure = null;
