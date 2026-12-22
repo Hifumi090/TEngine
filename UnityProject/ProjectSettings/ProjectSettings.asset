@@ -840,25 +840,25 @@ PlayerSettings:
   webWasm2023: 1
   webEnableSubmoduleStrippingCompatibility: 0
   scriptingDefineSymbols:
-    Android: ENABLE_LOG;TextMeshPro
-    EmbeddedLinux: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro
-    GameCoreScarlett: TextMeshPro
-    GameCoreXboxOne: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro
-    LinuxHeadlessSimulation: TextMeshPro
+    Android: ENABLE_LOG;TextMeshPro;DOTWEEN;DOTWEENPRO
+    EmbeddedLinux: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;DOTWEEN;DOTWEENPRO
+    GameCoreScarlett: TextMeshPro;DOTWEEN;DOTWEENPRO
+    GameCoreXboxOne: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;DOTWEEN;DOTWEENPRO
+    LinuxHeadlessSimulation: TextMeshPro;DOTWEEN;DOTWEENPRO
     Lumin: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro
-    Nintendo Switch: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro
-    Nintendo Switch 2: TextMeshPro
-    PS4: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro
-    PS5: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro
-    QNX: TextMeshPro
+    Nintendo Switch: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;DOTWEEN;DOTWEENPRO
+    Nintendo Switch 2: TextMeshPro;DOTWEEN;DOTWEENPRO
+    PS4: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;DOTWEEN;DOTWEENPRO
+    PS5: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;DOTWEEN;DOTWEENPRO
+    QNX: TextMeshPro;DOTWEEN;DOTWEENPRO
     Stadia: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro
-    Standalone: ENABLE_LOG;TextMeshPro
-    VisionOS: TextMeshPro
-    WebGL: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;ENABLE_LOG
-    Windows Store Apps: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;ENABLE_LOG
-    XboxOne: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro
-    iPhone: ENABLE_LOG;TextMeshPro
-    tvOS: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro
+    Standalone: ENABLE_LOG;TextMeshPro;DOTWEEN;DOTWEENPRO;ODIN_INSPECTOR;ODIN_INSPECTOR_3;ODIN_INSPECTOR_3_1;ODIN_INSPECTOR_3_2;ODIN_INSPECTOR_3_3
+    VisionOS: TextMeshPro;DOTWEEN;DOTWEENPRO
+    WebGL: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;ENABLE_LOG;DOTWEEN;DOTWEENPRO
+    Windows Store Apps: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;ENABLE_LOG;DOTWEEN;DOTWEENPRO
+    XboxOne: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;DOTWEEN;DOTWEENPRO
+    iPhone: ENABLE_LOG;TextMeshPro;DOTWEEN;DOTWEENPRO
+    tvOS: UNITY_POST_PROCESSING_STACK_V2;TextMeshPro;DOTWEEN;DOTWEENPRO
   additionalCompilerArguments: {}
   platformArchitecture: {}
   scriptingBackend:
