@@ -2,7 +2,12 @@
     "name": "TEngine.Resource.Tests",
     "references": [
         "TEngine.Runtime",
+        "GameLogic",
         "UniTask",
+        "UniTask.DOTween",
+        "DOTween.Modules",
+        "DOTweenPro.Scripts",
+        "Unity.TextMeshPro",
         "YooAsset",
         "UnityEngine.UI"
     ],
@@ -11,6 +16,10 @@
     ],
     "optionalUnityReferences": [
         "TestAssemblies"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "DOTween.dll"
     ],
     "autoReferenced": false,
     "defineConstraints": [
