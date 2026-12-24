@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Threading;
+using Cysharp.Threading.Tasks;
 
 namespace TEngine
 {
@@ -10,6 +12,22 @@ namespace TEngine
         public static partial class Tween
         {
             private static ITweenHelper _tweenHelper = null;
+
+            /// <summary>动画辅助器可选的异步能力，不要求已有第三方实现修改 ITweenHelper。</summary>
+            public interface IAsyncTweenHelper : ITweenHelper
+            {
+                UniTask ToUniTask(long tweenId, CancellationToken cancellationToken);
+            }
+
+            /// <summary>等待动画结束。取消令牌会停止该 ID；等待期间被停止的动画返回取消。</summary>
+            public static UniTask ToUniTask(long tweenId, CancellationToken cancellationToken = default)
+            {
+                if (_tweenHelper is IAsyncTweenHelper helper)
+                {
+                    return helper.ToUniTask(tweenId, cancellationToken);
+                }
+                throw new GameFrameworkException("The current tween helper does not support UniTask.");
+            }
 
             /// <summary>
             /// 设置动画辅助器。
@@ -835,6 +853,10 @@ namespace TEngine
     
     public static class TweenExtensions
     {
+        /// <summary>等待 Utility.Tween 返回的动画 ID。请在创建动画后立即绑定。</summary>
+        public static UniTask ToUniTask(this long tweenId, CancellationToken cancellationToken = default)
+            => Utility.Tween.ToUniTask(tweenId, cancellationToken);
+
         public static long OnComplete(this long tweenId, Action onComplete)
         {
             Utility.Tween.OnComplete(tweenId, onComplete);

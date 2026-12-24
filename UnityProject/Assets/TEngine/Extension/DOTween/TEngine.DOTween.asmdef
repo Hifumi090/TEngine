@@ -1,0 +1,11 @@
+{
+    "name": "TEngine.DOTween",
+    "rootNamespace": "TEngine",
+    "references": [
+        "TEngine.Runtime",
+        "UniTask",
+        "DOTween.Modules",
+        "UnityEngine.UI"
+    ],
+    "defineConstraints": ["DOTWEEN"]
+}
