@@ -15,25 +15,29 @@ namespace ECS
     public class EcsComponent : EcsObject, IEcsComponent
     {
         public EcsEntity Entity { get; set; }
-        private bool enable;
+        private bool _enabled;
+        internal bool IsAttached => Entity != null && Entity.Components.TryGetValue(GetType(), out var current)
+            && ReferenceEquals(this, current);
+
+        internal void Attach(EcsEntity entity)
+        {
+            Entity = entity;
+            _enabled = entity.Enable;
+        }
+
+        internal void ThrowIfDetached()
+        {
+            if (!IsAttached || Entity.IsDisposed) throw new ObjectDisposedException(GetType().Name);
+        }
+
         public bool Enable
         {
-            get { return enable; }
+            get => _enabled;
             set
             {
-                if (enable != value)
-                {
-                    if (!enable && value)
-                    {
-                        enable = value;
-                        Entity.EcsNode.DriveComponentSystems(Entity, this, typeof(IEnable));
-                    }
-                    if (enable && !value)
-                    {
-                        enable = value;
-                        Entity.EcsNode.DriveComponentSystems(Entity, this, typeof(IDisable));
-                    }
-                }
+                if (_enabled == value || !IsAttached || Entity.IsDisposed) return;
+                _enabled = value;
+                Entity.EcsNode.DriveComponentSystems(Entity, this, value ? typeof(IEnable) : typeof(IDisable));
             }
         }
 
@@ -46,6 +50,7 @@ namespace ECS
             }
             foreach (var system in entity.EcsNode.AllSystems.Values)
             {
+                if (entity.IsDisposed || !IsAttached) return;
                 if (system is T handler && system is IEcsComponentSystem componentSystem &&
                     componentSystem.EntityType.IsInstanceOfType(entity) &&
                     componentSystem.ComponentType.IsInstanceOfType(this))

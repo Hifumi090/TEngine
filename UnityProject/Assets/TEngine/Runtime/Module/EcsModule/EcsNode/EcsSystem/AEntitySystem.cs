@@ -4,24 +4,23 @@ namespace ECS
 {
     internal interface IFrameSystem
     {
-        void RunFrame(EcsEntity entity, bool fixedStep);
+        Action<EcsEntity> BindFrame(bool fixedStep);
     }
 
     public abstract class AEntitySystem<TEntity> : IEcsEntitySystem, IFrameSystem where TEntity : EcsEntity
     {
         public Type EntityType { get => typeof(TEntity); }
 
-        // 由注册表选定对应的驱动，避免在每个实体的每一帧通过反射分配参数数组。
-        void IFrameSystem.RunFrame(EcsEntity entity, bool fixedStep)
+        // 注册时绑定一次，帧循环不再反复判断驱动类型。
+        Action<EcsEntity> IFrameSystem.BindFrame(bool fixedStep)
         {
             if (fixedStep)
             {
-                ((IFixedUpdate<TEntity>)this).FixedUpdate((TEntity)entity);
+                var fixedSystem = (IFixedUpdate<TEntity>)this;
+                return entity => fixedSystem.FixedUpdate((TEntity)entity);
             }
-            else
-            {
-                ((IUpdate<TEntity>)this).Update((TEntity)entity);
-            }
+            var system = (IUpdate<TEntity>)this;
+            return entity => system.Update((TEntity)entity);
         }
     }
 }

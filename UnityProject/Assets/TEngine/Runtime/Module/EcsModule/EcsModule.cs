@@ -67,11 +67,12 @@ namespace TEngine
             try
             {
                 node.Init();
+                node.ThrowIfDisposed();
                 return node;
             }
-            catch
+            catch (Exception error)
             {
-                EcsObject.Destroy(node);
+                EcsObject.Rollback(node, error);
                 throw;
             }
         }

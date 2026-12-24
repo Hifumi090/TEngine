@@ -65,10 +65,12 @@ public sealed class EcsModuleTests
             () => ecs.CreateNode(1, typeof(FailedInitSystem)));
         Assert.IsInstanceOf<System.InvalidOperationException>(error.InnerException);
         Assert.IsNull(ecs.GetNode(1));
-        var removed = ecs.CreateNode(1, typeof(RemoveOnPing));
+        var removed = ecs.CreateNode(1, typeof(RemoveOnPing), typeof(NodeSystem));
+        var later = removed.GetSystem<NodeSystem>();
         var remaining = ecs.CreateNode(2, typeof(NodeSystem));
         ecs.Send(new Ping());
         Assert.IsTrue(removed.IsDisposed);
+        Assert.AreEqual(0, later.Pings, "节点已销毁，不应再通知同节点的后续系统");
         Assert.IsNull(ecs.GetNode(1));
         Assert.AreEqual(1, remaining.GetSystem<NodeSystem>().Pings);
         ecs.DestroyNode(2);
@@ -129,8 +131,10 @@ public sealed class EcsModuleTests
             type.GetMethod("Select", flags).Invoke(window, new object[] { health });
             var properties = inspector.GetValue(window);
             Assert.NotNull(properties);
+            long version = node.StructureVersion;
             health.Value++;
             refresh.Invoke(window, null);
+            Assert.AreEqual(version, node.StructureVersion);
             Assert.AreSame(tree, menu.GetValue(window), "字段变化不应重建整棵树");
             properties.GetType().GetMethod("UpdateTree").Invoke(properties, null);
             var field = properties.GetType().GetMethod("GetPropertyAtPath", new[] { typeof(string) })
@@ -140,6 +144,7 @@ public sealed class EcsModuleTests
             var entryType = tree.GetType().Assembly.GetType("Sirenix.OdinInspector.Editor.IPropertyValueEntry");
             Assert.AreEqual(health.Value, entryType.GetProperty("WeakSmartValue").GetValue(entry));
             child.RemoveComponent<Health>();
+            Assert.Greater(node.StructureVersion, version);
             refresh.Invoke(window, null);
             Assert.AreNotSame(health, selected.GetValue(window));
             Assert.IsNull(inspector.GetValue(window));
@@ -203,6 +208,23 @@ public sealed class EcsModuleTests
             ecs.Send(new Ping());
             Assert.AreEqual(1, events.Pings);
             Assert.AreEqual(2, other.GetSystem<NodeSystem>().Pings);
+            EcsNode.TraceBroadcasts = true;
+            try
+            {
+                for (int i = 0; i < 40; i++) ecs.Send(new Ping());
+                Assert.AreEqual(42, other.BroadcastCount);
+                Assert.AreEqual(32, other.RecentBroadcasts.Count);
+                long expected = 11;
+                foreach (var message in other.RecentBroadcasts)
+                {
+                    Assert.AreEqual(expected++, message.Index);
+                    Assert.AreEqual(typeof(Ping), message.Message);
+                }
+            }
+            finally
+            {
+                EcsNode.TraceBroadcasts = false;
+            }
             var replacement = ecs.CreateNode(1);
             GameModule.Shutdown();
             ModuleSystem.Shutdown();

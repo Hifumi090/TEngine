@@ -1,13 +1,37 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 
 namespace ECS
 {
-    /// <summary>
-    /// </summary>
+    /// <summary>销毁时延迟抛出异常，保证同级对象及索引均有机会清理。</summary>
+    internal struct CleanupErrors
+    {
+        private List<Exception> _errors;
+
+        internal void Add(Exception error)
+        {
+            _errors ??= new List<Exception>();
+            _errors.Add(error);
+        }
+
+        internal void ThrowIfAny()
+        {
+            if (_errors == null) return;
+            if (_errors.Count == 1) ExceptionDispatchInfo.Capture(_errors[0]).Throw();
+            throw new AggregateException(_errors).Flatten();
+        }
+    }
+
     public abstract class EcsObject
     {
+        internal static void Rollback(EcsObject value, Exception original)
+        {
+            try { Destroy(value); }
+            catch (Exception cleanup) { throw new AggregateException(original, cleanup).Flatten(); }
+        }
+
         public static void Destroy(EcsObject ecsObject)
         {
             if (ecsObject is EcsEntity entity)
@@ -16,28 +40,35 @@ namespace ECS
                 {
                     return;
                 }
+                var owner = entity.EcsNode;
+                var errors = new CleanupErrors();
                 entity.InstanceId = 0;
                 if (entity is EcsNode node)
                 {
                     node.OnRemoved?.Invoke(node);
                 }
 
-                var children = entity.Id2Children.Values.ToArray();
-                foreach (var item in children)
+                if (entity.Id2Children.Count != 0)
                 {
-                    Destroy(item);
+                    foreach (var item in entity.Id2Children.Values.ToArray())
+                    {
+                        try { Destroy(item); }
+                        catch (Exception error) { errors.Add(error); }
+                    }
                 }
 
-                var components = entity.Components.Values.ToArray();
-                foreach (var item in components)
+                if (entity.Components.Count != 0)
                 {
-                    entity.RemoveComponent(item.GetType());
+                    foreach (var item in entity.Components.Values.ToArray())
+                    {
+                        try { entity.RemoveComponent(item.GetType()); }
+                        catch (Exception error) { errors.Add(error); }
+                    }
                 }
 
-                var owner = entity.EcsNode;
                 try
                 {
-                    owner.DriveEntitySystems(entity, typeof(IDestroy));
+                    owner.NotifyRemoval(entity, null, ref errors);
                 }
                 finally
                 {
@@ -46,6 +77,7 @@ namespace ECS
                         entity.Parent.Id2Children.Remove(entity.Id);
                         owner.RemoveEntity(entity);
                         entity.Parent = null;
+                        entity.OwnerNode = null;
                     }
                     else
                     {
@@ -54,11 +86,12 @@ namespace ECS
                         owner.UpdateEntities.Clear();
                     }
                 }
+                errors.ThrowIfAny();
             }
 
             if (ecsObject is EcsComponent component)
             {
-                component.Entity?.RemoveComponent(component.GetType());
+                if (component.IsAttached) component.Entity.RemoveComponent(component.GetType());
             }
         }
     }

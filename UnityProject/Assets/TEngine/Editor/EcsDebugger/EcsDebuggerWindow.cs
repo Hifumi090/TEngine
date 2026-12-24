@@ -12,7 +12,9 @@ namespace TEngine.Editor
     {
         private readonly List<EcsNode> _nodes = new();
         private readonly List<(object Value, int Parent)> _rows = new();
-        private readonly List<(object Value, int Parent)> _buffer = new();
+        private readonly List<(EcsNode Node, long Version)> _versions = new();
+        private readonly Dictionary<System.Type, int> _componentTypes = new();
+        private (int Entities, int Components, int Systems)? _baseline;
         private OdinMenuTree _menu;
         private PropertyTree _inspector;
         private object _selected;
@@ -50,7 +52,11 @@ namespace TEngine.Editor
             _menu = null;
             _nodes.Clear();
             _rows.Clear();
-            _buffer.Clear();
+            _versions.Clear();
+            _componentTypes.Clear();
+            _baseline = null;
+            ECS.SystemInfo.ProfileFrames = false;
+            EcsNode.TraceBroadcasts = false;
             _entityCount = _componentCount = _systemCount = 0;
             _nextRefresh = 0;
         }
@@ -83,8 +89,20 @@ namespace TEngine.Editor
                 GUILayout.Label(EditorApplication.isPaused ? "已暂停" : "运行中", EditorStyles.boldLabel, GUILayout.Width(60));
                 GUILayout.Label($"节点 {_nodes.Count}    实体 {_entityCount}    组件 {_componentCount}    系统 {_systemCount}");
                 GUILayout.FlexibleSpace();
-                if (GUILayout.Button("刷新", EditorStyles.toolbarButton)) _nextRefresh = 0;
+                EcsNode.TraceBroadcasts = GUILayout.Toggle(EcsNode.TraceBroadcasts,
+                    new GUIContent("事件追踪", "每节点仅保留最近 32 条广播的序号和类型"), EditorStyles.toolbarButton);
+                ECS.SystemInfo.ProfileFrames = GUILayout.Toggle(ECS.SystemInfo.ProfileFrames,
+                    new GUIContent("系统计时", "按实体测量帧回调，启用会增加 Editor 开销"), EditorStyles.toolbarButton);
+                if (GUILayout.Button(_baseline.HasValue ? "清除基线" : "记录基线", EditorStyles.toolbarButton))
+                    _baseline = _baseline.HasValue ? null : (_entityCount, _componentCount, _systemCount);
+                if (GUILayout.Button("刷新", EditorStyles.toolbarButton))
+                {
+                    _versions.Clear();
+                    _nextRefresh = 0;
+                }
             }
+            if (_baseline is { } baseline)
+                EditorGUILayout.LabelField($"相对基线    实体 {_entityCount - baseline.Entities:+#;-#;0}    组件 {_componentCount - baseline.Components:+#;-#;0}    系统 {_systemCount - baseline.Systems:+#;-#;0}");
             if (_menu == null)
             {
                 EditorGUILayout.HelpBox("暂无运行中的节点。请在业务中调用 GameModule.Ecs.CreateNode。", MessageType.Info);
@@ -101,6 +119,18 @@ namespace TEngine.Editor
                 {
                     _scroll = scroll.scrollPosition;
                     if (Event.current.type == EventType.Layout) Select(_menu.Selection.SelectedValue);
+                    if (_componentTypes.Count > 0 && EditorGUILayout.DropdownButton(new GUIContent("按组件类型筛选"), FocusType.Keyboard))
+                    {
+                        var filters = new GenericMenu();
+                        var config = _menu.Config;
+                        filters.AddItem(new GUIContent("清除筛选"), false, () => config.SearchTerm = "");
+                        foreach (var pair in _componentTypes)
+                        {
+                            string name = pair.Key.Name;
+                            filters.AddItem(new GUIContent($"{name} ({pair.Value})"), false, () => config.SearchTerm = name);
+                        }
+                        filters.ShowAsContext();
+                    }
                     DrawDetails();
                 }
             }
@@ -110,42 +140,46 @@ namespace TEngine.Editor
         {
             _nodes.Clear();
             if (ModuleSystem.TryGetModule<IEcsModule>(out var ecs)) ecs.GetDebugNodes(_nodes);
+            // 同编号节点可以重建；只比较版本号会遗漏这种替换。
+            bool changed = _versions.Count != _nodes.Count || (_nodes.Count == 0 && _menu != null);
+            for (int i = 0; !changed && i < _nodes.Count; i++)
+            {
+                changed = !ReferenceEquals(_versions[i].Node, _nodes[i]) ||
+                          _versions[i].Version != _nodes[i].StructureVersion;
+            }
+            if (!changed) return;
+            _versions.Clear();
+            _componentTypes.Clear();
+            _rows.Clear();
             _entityCount = _componentCount = _systemCount = 0;
-            _buffer.Clear();
             foreach (var node in _nodes)
             {
+                _versions.Add((node, node.StructureVersion));
                 _entityCount += node.AllEntities.Count;
                 _systemCount += node.AllSystems.Count;
                 AddEntity(node, -1);
             }
 
-            // 比较引用而不是 ID：同一节点编号和实体 ID 均可能在两次刷新间被复用。
-            bool changed = _rows.Count != _buffer.Count;
-            for (int i = 0; !changed && i < _rows.Count; i++)
-            {
-                changed = !ReferenceEquals(_rows[i].Value, _buffer[i].Value) || _rows[i].Parent != _buffer[i].Parent;
-            }
-            if (changed)
-            {
-                _rows.Clear();
-                _rows.AddRange(_buffer);
-                RebuildMenu();
-            }
-            _buffer.Clear();
+            RebuildMenu();
         }
 
         private void AddEntity(EcsEntity entity, int parent)
         {
-            int index = _buffer.Count;
-            _buffer.Add((entity, parent));
+            int index = _rows.Count;
+            _rows.Add((entity, parent));
             if (entity is EcsNode node)
             {
-                int group = _buffer.Count;
-                _buffer.Add((node.AllSystems, index));
-                foreach (var system in node.AllSystems.Values) _buffer.Add((system, group));
+                int group = _rows.Count;
+                _rows.Add((node.AllSystems, index));
+                foreach (var system in node.AllSystems.Values) _rows.Add((system, group));
             }
             _componentCount += entity.Components.Count;
-            foreach (var component in entity.Components.Values) _buffer.Add((component, index));
+            foreach (var pair in entity.Components)
+            {
+                _componentTypes.TryGetValue(pair.Key, out int count);
+                _componentTypes[pair.Key] = count + 1;
+                _rows.Add((pair.Value, index));
+            }
             foreach (var child in entity.Id2Children.Values) AddEntity(child, index);
         }
 
@@ -236,12 +270,27 @@ namespace TEngine.Editor
                 EditorGUILayout.LabelField("所属节点", entity.EcsNode.EcsTypeId.ToString());
                 EditorGUILayout.LabelField("实体 ID", entity.Id.ToString());
                 EditorGUILayout.LabelField("实例 ID", entity.InstanceId.ToString());
+                EditorGUILayout.LabelField("帧驱动", entity.Enable && entity.EcsNode.Enable ? "启用" : "暂停");
                 EditorGUILayout.LabelField("子实体 / 组件", $"{entity.Id2Children.Count} / {entity.Components.Count}");
                 if (entity is EcsNode node)
                 {
                     EditorGUILayout.LabelField("Update 系统", CountSystems(node.AllUpdateSystems).ToString());
                     EditorGUILayout.LabelField("FixedUpdate 系统", CountSystems(node.AllFixedUpdateSystems).ToString());
                     EditorGUILayout.LabelField("待加入 / 移出轮询", $"{node.AddEntities.Count} / {node.RemoveEntities.Count}");
+                    EditorGUILayout.LabelField("累计创建 / 移除", $"{node.EntitiesCreated} / {node.EntitiesRemoved}");
+                    EditorGUILayout.LabelField("Editor 托管堆（全局）", EditorUtility.FormatBytes(UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong()));
+                    EditorGUILayout.LabelField("实体类型（点击筛选）", EditorStyles.boldLabel);
+                    foreach (var pair in node.Type2Entities)
+                    {
+                        if (pair.Value.Count != 0 && GUILayout.Button($"{pair.Key.Name} ({pair.Value.Count})", EditorStyles.linkLabel))
+                            _menu.Config.SearchTerm = pair.Key.Name;
+                    }
+                    EditorGUILayout.LabelField($"节点广播 · 累计 {node.BroadcastCount}", EditorStyles.boldLabel);
+                    if (node.RecentBroadcasts != null)
+                    {
+                        foreach (var message in node.RecentBroadcasts)
+                            EditorGUILayout.LabelField($"#{message.Index}", message.Message.Name);
+                    }
                 }
             }
             if (_selected is EcsComponent component)
@@ -291,7 +340,10 @@ namespace TEngine.Editor
             {
                 foreach (var info in handlers)
                 {
-                    if (ReferenceEquals(info.System, system)) return info.FrameCalls.ToString("N0");
+                    if (!ReferenceEquals(info.System, system)) continue;
+                    if (info.ProfiledCalls == 0) return info.FrameCalls.ToString("N0");
+                    double us = 1e6 / System.Diagnostics.Stopwatch.Frequency;
+                    return $"{info.FrameCalls:N0}  ·  均值 {info.TotalTicks * us / info.ProfiledCalls:F2} μs  ·  峰值 {info.PeakTicks * us:F2} μs";
                 }
             }
             return "未注册";

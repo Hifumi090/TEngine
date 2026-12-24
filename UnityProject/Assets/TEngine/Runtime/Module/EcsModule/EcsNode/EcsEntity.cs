@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ECS
 {
@@ -10,13 +11,12 @@ namespace ECS
     {
         public long Id { get; set; }
         public long InstanceId { get; set; }
-        //public long UniqueId { get; set; }
-        public bool IsDisposed
+        internal int TypeIndex { get; set; }
+        public bool IsDisposed => InstanceId == 0;
+
+        internal void ThrowIfDisposed()
         {
-            get
-            {
-                return InstanceId == 0;
-            }
+            if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
         }
         public Dictionary<long, EcsEntity> Id2Children = new Dictionary<long, EcsEntity>();
         public Dictionary<Type, EcsComponent> Components { get; set; } = new Dictionary<Type, EcsComponent>();
@@ -24,45 +24,27 @@ namespace ECS
         public EntityState<EcsEntity> EntityState { get; private set; }
 
         public EcsEntity Parent { get; set; }
-        private bool enable;
+        private bool _enabled = true;
         public bool Enable
         {
-            get { return enable; }
+            get => _enabled;
             set
             {
-                if (enable != value)
+                if (_enabled == value || IsDisposed) return;
+                _enabled = value;
+                foreach (var item in Components.Values.ToArray())
                 {
-                    if (!enable && value)
-                    {
-                        enable = value;
-                        foreach (var item in Components.Values)
-                        {
-                            item.Enable = value;
-                        }
-                        EcsNode.DriveEntitySystems(this, typeof(IEnable));
-                    }
-                    if (enable && !value)
-                    {
-                        enable = value;
-                        foreach (var item in Components.Values)
-                        {
-                            item.Enable = value;
-                        }
-                        EcsNode.DriveEntitySystems(this, typeof(IDisable));
-                    }
+                    if (IsDisposed || _enabled != value) return;
+                    if (item.IsAttached) item.Enable = value;
                 }
+                if (!IsDisposed && _enabled == value)
+                    EcsNode.DriveEntitySystems(this, value ? typeof(IEnable) : typeof(IDisable));
             }
         }
 
-        public EcsNode EcsNode
-        {
-            get
-            {
-                if (this is EcsNode node)
-                    return node;
-                return Parent.EcsNode;
-            }
-        }
+        // 父级可能在销毁回调中先行脱离，清理完成前仍需找到原节点。
+        internal EcsNode OwnerNode { get; set; }
+        public EcsNode EcsNode => this as EcsNode ?? OwnerNode;
 
         public T GetParent<T>() where T : EcsEntity
         {
@@ -76,7 +58,7 @@ namespace ECS
 
         public T AddChild<T>(Action<T> beforeAwake = null) where T : EcsEntity, new()
         {
-            if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
+            ThrowIfDisposed();
             return AddChild(EcsNode.NewEntityId(), beforeAwake);
         }
 
@@ -87,7 +69,7 @@ namespace ECS
 
         public EcsEntity AddChild(Type type, Action<EcsEntity> beforeAwake = null)
         {
-            if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
+            ThrowIfDisposed();
             return AddChild(EcsNode.NewEntityId(), type, beforeAwake);
         }
 
@@ -98,8 +80,9 @@ namespace ECS
 
         private T AttachChild<T>(long id, T entity, Action<T> beforeAwake) where T : EcsEntity
         {
-            if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
+            ThrowIfDisposed();
             var node = EcsNode;
+            node.ThrowIfDisposed();
             if (entity is EcsNode || id == node.Id || node.AllEntities.ContainsKey(id))
             {
                 throw new InvalidOperationException($"Invalid or duplicate child entity {id}.");
@@ -111,17 +94,20 @@ namespace ECS
             entity.EntityState.SetEntity(entity);
 
             entity.Parent = this;
+            entity.OwnerNode = node;
             Id2Children.Add(entity.Id, entity);
             node.AddEntity(entity);
             try
             {
                 beforeAwake?.Invoke(entity);
+                entity.ThrowIfDisposed();
                 DriveAwake(entity);
+                entity.ThrowIfDisposed();
                 return entity;
             }
-            catch
+            catch (Exception error)
             {
-                Destroy(entity);
+                Rollback(entity, error);
                 throw;
             }
         }
@@ -142,20 +128,24 @@ namespace ECS
 
         public T AddComponent<T>(Action<T> beforeAwake = null) where T : EcsComponent, new()
         {
-            if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
+            ThrowIfDisposed();
             var component = new T();
-            component.Entity = this;
+            component.Attach(this);
             Components.Add(typeof(T), component);
+            EcsNode.MarkStructureChanged();
             try
             {
                 beforeAwake?.Invoke(component);
+                component.ThrowIfDetached();
                 DriveAwake(component);
+                component.ThrowIfDetached();
                 EcsNode.DriveEntitySystems(this, typeof(IOnAddComponent), new object[] { this, component });
+                component.ThrowIfDetached();
                 return component;
             }
-            catch
+            catch (Exception error)
             {
-                Destroy(component);
+                Rollback(component, error);
                 throw;
             }
         }
@@ -171,15 +161,18 @@ namespace ECS
             {
                 return;
             }
+            var node = EcsNode;
+            node.MarkStructureChanged();
+            var errors = new CleanupErrors();
             try
             {
-                DriveDestroy(component);
-                EcsNode.DriveEntitySystems(this, typeof(IOnRemoveComponent), new object[] { this, component });
+                node.NotifyRemoval(this, component, ref errors);
             }
             finally
             {
                 component.Entity = null;
             }
+            errors.ThrowIfAny();
         }
 
         public T GetComponent<T>() where T : EcsComponent, new()
@@ -204,13 +197,15 @@ namespace ECS
                 return;
             }
             entity.EcsNode.DriveComponentSystems(entity, component, typeof(IOnChange));
-            entity.EcsNode.DriveEntitySystems(entity, typeof(IOnChange), new object[] { entity });
+            if (!IsDisposed && component.IsAttached)
+                entity.EcsNode.DriveEntitySystems(entity, typeof(IOnChange), new object[] { entity });
         }
 
         public void Change<T>(Action<T> changeAction) where T : EcsComponent, new()
         {
-            changeAction?.Invoke(GetComponent<T>());
-            ComponentChange<T>();
+            if (IsDisposed || !TryGetComponent<T>(out var component)) return;
+            changeAction?.Invoke(component);
+            if (component.IsAttached) ComponentChange<T>();
         }
 
         private void DriveAwake(EcsEntity entity)
@@ -225,37 +220,22 @@ namespace ECS
 
         public void Init()
         {
-            var ecsObject = this;
-            if (ecsObject is EcsNode ecsNode)
-            {
-                //因为EcsNode是根节点，不走AddChild的Awake，所以这里手动Awake一下
-                DriveAwake(ecsNode);
-            }
-
-            if (ecsObject is EcsEntity entity)
-            {
-                foreach (var item in entity.Components.Values)
-                {
-                    entity.EcsNode.DriveComponentSystems(entity, item, typeof(IInit));
-                }
-                entity.EcsNode.DriveEntitySystems(entity, typeof(IInit));
-
-                foreach (var item in entity.Components.Values)
-                {
-                    entity.EcsNode.DriveComponentSystems(entity, item, typeof(IAfterInit));
-                }
-                entity.EcsNode.DriveEntitySystems(entity, typeof(IAfterInit));
-            }
-            //if (ecsObject is EcsComponent component)
-            //{
-            //    component.Entity.EcsNode.DriveComponentSystems(component.Entity, component, typeof(IInit));
-            //    component.Entity.EcsNode.DriveComponentSystems(component.Entity, component, typeof(IAfterInit));
-            //}
+            ThrowIfDisposed();
+            if (this is EcsNode node) DriveAwake(node);
+            if (IsDisposed) return;
+            var components = Components.Values.ToArray();
+            DriveInit(components, typeof(IInit));
+            if (!IsDisposed) DriveInit(components, typeof(IAfterInit));
         }
 
-        private void DriveDestroy<T>(T component) where T : EcsComponent, new()
+        private void DriveInit(EcsComponent[] components, Type drive)
         {
-            EcsNode.DriveComponentSystems(this, component, typeof(IDestroy));
+            foreach (var component in components)
+            {
+                if (IsDisposed) return;
+                if (component.IsAttached) EcsNode.DriveComponentSystems(this, component, drive);
+            }
+            if (!IsDisposed) EcsNode.DriveEntitySystems(this, drive);
         }
 
         public void Dispatch<T>(Action<T> action) where T : IDispatch
@@ -269,16 +249,18 @@ namespace ECS
             {
                 foreach (var item in systems1)
                 {
+                    if (entity.IsDisposed) return;
                     if (item is T eventHandleSystem)
                     {
                         action.Invoke(eventHandleSystem);
                     }
                 }
             }
-            if (entity.GetType() != typeof(EcsEntity) && entity.EcsNode.EntityType2Systems.TryGetValue(entity.GetType(), out var systems2))
+            if (!entity.IsDisposed && entity.GetType() != typeof(EcsEntity) && entity.EcsNode.EntityType2Systems.TryGetValue(entity.GetType(), out var systems2))
             {
                 foreach (var item in systems2)
                 {
+                    if (entity.IsDisposed) return;
                     if (item is T eventHandleSystem)
                     {
                         action.Invoke(eventHandleSystem);

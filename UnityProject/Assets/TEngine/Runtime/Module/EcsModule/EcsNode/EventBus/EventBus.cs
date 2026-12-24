@@ -64,16 +64,22 @@ namespace ECS
         {
             foreach (var node in _nodes)
             {
-                node.Dispatch<IEventHandle<T>>(handler => handler.OnHandleEvent(node, message));
+                node.Send(message);
             }
         }
 
         internal void Clear()
         {
-            foreach (var node in _nodes)
+            var nodes = _nodes;
+            _nodes = Array.Empty<EcsNode>();
+            foreach (var node in nodes) node.OnRemoved = null;
+            var errors = new CleanupErrors();
+            foreach (var node in nodes)
             {
-                EcsObject.Destroy(node);
+                try { EcsObject.Destroy(node); }
+                catch (Exception error) { errors.Add(error); }
             }
+            errors.ThrowIfAny();
         }
     }
 }

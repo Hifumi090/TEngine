@@ -9,14 +9,42 @@ namespace ECS
     {
         public IEcsSystem System { get; set; }
         public MethodInfo Action { get; set; }
+        internal Action<EcsEntity> FrameHandler { get; set; }
 #if UNITY_EDITOR
         /// <summary>当前注册周期内成功完成的帧回调次数，按实体累计。</summary>
         public long FrameCalls { get; internal set; }
+        public static bool ProfileFrames { get; set; }
+        public long ProfiledCalls { get; internal set; }
+        public long TotalTicks { get; internal set; }
+        public long PeakTicks { get; internal set; }
 #endif
     }
 
     public class EcsNode : EcsEntity
     {
+        private static long _nextInstanceId;
+        private static long _lastTimeSequence;
+        private readonly HashSet<Type> _removedTypes = new();
+
+#if UNITY_EDITOR
+        public long StructureVersion { get; private set; }
+        public long EntitiesCreated { get; private set; }
+        public long EntitiesRemoved { get; private set; }
+        public long BroadcastCount { get; private set; }
+        public static bool TraceBroadcasts { get; set; }
+        private const int TraceCapacity = 32;
+        private Queue<(long Index, Type Message)> _recentBroadcasts;
+        public IReadOnlyCollection<(long Index, Type Message)> RecentBroadcasts => _recentBroadcasts;
+#endif
+
+        [System.Diagnostics.Conditional("UNITY_EDITOR")]
+        internal void MarkStructureChanged()
+        {
+#if UNITY_EDITOR
+            StructureVersion++;
+#endif
+        }
+
         internal Action<EcsNode> OnRemoved;
         internal static readonly Type[] BuiltInDrives =
         {
@@ -36,6 +64,7 @@ namespace ECS
 
         public EcsNode(ushort ecsTypeId)
         {
+            if (ecsTypeId > Mask14bit) throw new ArgumentOutOfRangeException(nameof(ecsTypeId));
             this.EcsTypeId = ecsTypeId;
             this.InstanceId = NewInstanceId();
             this.IdBaseTime = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks / 10000;
@@ -43,29 +72,23 @@ namespace ECS
 
         public long NewInstanceId()
         {
-            return ++InstanceIdIndex;
+            return InstanceIdIndex = System.Threading.Interlocked.Increment(ref _nextInstanceId);
         }
 
         public long NewEntityId()
         {
-            uint timeAddition = (uint)((DateTime.UtcNow.Ticks / 10000 - this.IdBaseTime) / 1000);
-            int v = 0;
-            lock (this)
+            // 保留 14 位节点类型、30 位逻辑秒、20 位序号。重建节点、时钟回拨和序号溢出都不能复用旧值。
+            long seconds = (DateTime.UtcNow.Ticks / 10000 - IdBaseTime) / 1000;
+            long id;
+            do
             {
-                if (++TimeIdIndex > Mask20bit - 1)
-                {
-                    TimeIdIndex = 0;
-                }
-                v = TimeIdIndex;
-            }
-
-            ulong result = 0;
-            result |= EcsTypeId;
-            result <<= 30;
-            result |= timeAddition;
-            result <<= 20;
-            result |= (uint)v;
-            return (long)result;
+                long sequence = Math.Max(seconds << 20, _lastTimeSequence + 1);
+                if ((sequence >> 20) > Mask30bit) throw new OverflowException("ECS entity ID range exhausted.");
+                _lastTimeSequence = sequence;
+                TimeIdIndex = (int)(sequence & Mask20bit);
+                id = ((long)EcsTypeId << 50) | sequence;
+            } while (id == Id || AllEntities.ContainsKey(id));
+            return id;
         }
 
         public Dictionary<long, EcsEntity> AllEntities { get; set; } = new Dictionary<long, EcsEntity>();
@@ -90,7 +113,12 @@ namespace ECS
                 list = new List<EcsEntity>();
                 ecsNode.Type2Entities.Add(entityType, list);
             }
+            entity.TypeIndex = list.Count;
             list.Add(entity);
+#if UNITY_EDITOR
+            EntitiesCreated++;
+#endif
+            MarkStructureChanged();
             if (ecsNode.UpdateEntityTypes.Contains(entityType))
             {
                 ecsNode.AddEntities.Enqueue(entity);
@@ -99,15 +127,24 @@ namespace ECS
 
         public void RemoveEntity(EcsEntity entity)
         {
-            var ecsNode = entity.EcsNode;
-            ecsNode.AllEntities.Remove(entity.Id);
+            if (!AllEntities.TryGetValue(entity.Id, out var current) || !ReferenceEquals(current, entity)) return;
+            AllEntities.Remove(entity.Id);
+#if UNITY_EDITOR
+            EntitiesRemoved++;
+#endif
+            MarkStructureChanged();
             var entityType = entity.GetType();
-            if (ecsNode.Type2Entities.TryGetValue(entityType, out var list))
+            if (Type2Entities.TryGetValue(entityType, out var list))
             {
-                list.Remove(entity);
-                if (ecsNode.UpdateEntityTypes.Contains(entityType))
+                // 类型索引不参与帧顺序，末尾补位避免大量同类型实体移除时反复搬移。
+                var last = list[list.Count - 1];
+                list[entity.TypeIndex] = last;
+                last.TypeIndex = entity.TypeIndex;
+                list.RemoveAt(list.Count - 1);
+                entity.TypeIndex = -1;
+                if (!IsDisposed && UpdateEntityTypes.Contains(entityType))
                 {
-                    ecsNode.RemoveEntities.Enqueue(entity);
+                    RemoveEntities.Enqueue(entity);
                 }
             }
         }
@@ -143,7 +180,8 @@ namespace ECS
 
         public void RegisterSystems(Type[] types)
         {
-            AllTypes = types;
+            ThrowIfDisposed();
+            if (types == null) throw new ArgumentNullException(nameof(types));
 
             var allSystems = new Dictionary<Type, IEcsSystem>();
             var entityType2Systems = new Dictionary<Type, List<IEcsSystem>>();
@@ -263,6 +301,19 @@ namespace ECS
                 }
             }
 
+            // 先构建完整替代索引。构造系统失败时保持原有注册及待处理队列不变。
+            var updates = new Dictionary<Type, List<EcsEntity>>();
+            foreach (var type in updateEntityTypes)
+            {
+                if (!Type2Entities.TryGetValue(type, out var entities)) continue;
+                var live = entities.FindAll(entity => !entity.IsDisposed);
+                live.Sort((a, b) => a.InstanceId.CompareTo(b.InstanceId));
+                updates.Add(type, live);
+            }
+            AllTypes = types;
+            UpdateEntities = updates;
+            AddEntities.Clear();
+            RemoveEntities.Clear();
             AllSystems = allSystems;
             EntityType2Systems = entityType2Systems;
             AllEntitySystems = allEntitySystems;
@@ -270,6 +321,7 @@ namespace ECS
             AllUpdateSystems = allUpdateSystems;
             AllFixedUpdateSystems = allFixedUpdateSystems;
             UpdateEntityTypes = updateEntityTypes;
+            MarkStructureChanged();
         }
 
         private static SystemInfo RegisterDrive(Dictionary<Type, List<SystemInfo>> table, Type drive,
@@ -289,6 +341,12 @@ namespace ECS
                 table.Add(drive, handlers);
             }
             var info = new SystemInfo { System = system, Action = method };
+            if (drive == typeof(IUpdate) || drive == typeof(IFixedUpdate))
+            {
+                info.FrameHandler = system is IFrameSystem frame
+                    ? frame.BindFrame(drive == typeof(IFixedUpdate))
+                    : entity => method.Invoke(system, new object[] { entity });
+            }
             handlers.Add(info);
             return info;
         }
@@ -310,6 +368,8 @@ namespace ECS
             args ??= new object[] { entity };
             foreach (var info in handlers)
             {
+                if (entity.IsDisposed || IsDisposed) return;
+                if (driveType == typeof(IOnAddComponent) && args[1] is EcsComponent added && !added.IsAttached) return;
                 info.Action.Invoke(info.System, args);
             }
         }
@@ -333,6 +393,7 @@ namespace ECS
             var args = new object[] { entity, component };
             foreach (var info in handlers)
             {
+                if (entity.IsDisposed || IsDisposed || !component.IsAttached) return;
                 info.Action.Invoke(info.System, args);
             }
         }
@@ -350,11 +411,66 @@ namespace ECS
         public Queue<EcsEntity> AddEntities { get; set; } = new Queue<EcsEntity>();
         public Queue<EcsEntity> RemoveEntities { get; set; } = new Queue<EcsEntity>();
 
+        internal void NotifyRemoval(EcsEntity entity, EcsComponent component, ref CleanupErrors errors)
+        {
+            var args = component == null ? new object[] { entity } : new object[] { entity, component };
+            var type = entity.GetType();
+            if (component != null)
+            {
+                Notify(typeof(EcsEntity), typeof(IDestroy), true, ref errors);
+                if (entity is EcsNode && type != typeof(EcsNode)) Notify(typeof(EcsNode), typeof(IDestroy), true, ref errors);
+                if (type != typeof(EcsEntity)) Notify(type, typeof(IDestroy), true, ref errors);
+            }
+            var drive = component == null ? typeof(IDestroy) : typeof(IOnRemoveComponent);
+            Notify(typeof(EcsEntity), drive, false, ref errors);
+            if (type != typeof(EcsEntity)) Notify(type, drive, false, ref errors);
+
+            void Notify(Type target, Type phase, bool componentSystem, ref CleanupErrors failures)
+            {
+                Dictionary<Type, List<SystemInfo>> table;
+                if (componentSystem) AllEntityComponentSystems.TryGetValue((target, component.GetType()), out table);
+                else AllEntitySystems.TryGetValue(target, out table);
+                if (table == null || !table.TryGetValue(phase, out var handlers)) return;
+                foreach (var handler in handlers)
+                {
+                    try { handler.Action.Invoke(handler.System, args); }
+                    catch (Exception error) { failures.Add(error); }
+                }
+            }
+        }
+
+        internal void Send<T>(T message) where T : IEvent
+        {
+            if (IsDisposed) return;
+#if UNITY_EDITOR
+            BroadcastCount++;
+            if (TraceBroadcasts)
+            {
+                _recentBroadcasts ??= new Queue<(long, Type)>(TraceCapacity);
+                if (_recentBroadcasts.Count == TraceCapacity) _recentBroadcasts.Dequeue();
+                _recentBroadcasts.Enqueue((BroadcastCount, typeof(T)));
+            }
+#endif
+            SendTo(typeof(EcsEntity));
+            SendTo(GetType());
+
+            void SendTo(Type type)
+            {
+                if (!EntityType2Systems.TryGetValue(type, out var systems)) return;
+                foreach (var system in systems)
+                {
+                    if (IsDisposed) return;
+                    if (system is IEventHandle<T> handler) handler.OnHandleEvent(this, message);
+                }
+            }
+        }
+
         private void FlushEntityChanges()
         {
             while (AddEntities.Count > 0)
             {
                 var entity = AddEntities.Dequeue();
+                if (entity.IsDisposed || entity.TypeIndex < 0) continue;
                 var entityType = entity.GetType();
                 if (!UpdateEntities.TryGetValue(entityType, out var list))
                 {
@@ -366,58 +482,65 @@ namespace ECS
 
             while (RemoveEntities.Count > 0)
             {
-                var entity = RemoveEntities.Dequeue();
-                var entityType = entity.GetType();
-                if (UpdateEntities.TryGetValue(entityType, out var list))
-                {
-                    list.Remove(entity);
-                }
+                _removedTypes.Add(RemoveEntities.Dequeue().GetType());
             }
+            foreach (var type in _removedTypes)
+            {
+                if (UpdateEntities.TryGetValue(type, out var list))
+                    list.RemoveAll(entity => entity.IsDisposed || entity.TypeIndex < 0);
+            }
+            _removedTypes.Clear();
         }
 
-        public void DriveEntityUpdate() => DriveFrame(AllUpdateSystems, false);
+        public void DriveEntityUpdate() => DriveFrame(AllUpdateSystems);
 
-        public void DriveEntityFixedUpdate() => DriveFrame(AllFixedUpdateSystems, true);
+        public void DriveEntityFixedUpdate() => DriveFrame(AllFixedUpdateSystems);
 
-        private void DriveFrame(Dictionary<Type, List<SystemInfo>> systems, bool fixedStep)
+        private void DriveFrame(Dictionary<Type, List<SystemInfo>> systems)
         {
             if (IsDisposed) return;
             FlushEntityChanges();
+            if (!Enable) return;
+            var index = UpdateEntities;
             foreach (var group in systems)
             {
                 bool isRoot = group.Key == typeof(EcsNode) || group.Key == GetType();
-                UpdateEntities.TryGetValue(group.Key, out var entities);
+                index.TryGetValue(group.Key, out var entities);
                 foreach (var info in group.Value)
                 {
-                    if (IsDisposed) return;
+                    if (IsDisposed || !Enable) return;
                     if (isRoot)
                     {
-                        RunFrame(info, this, fixedStep);
+                        RunFrame(info, this);
                     }
                     else if (entities != null)
                     {
                         foreach (var entity in entities)
                         {
-                            if (!entity.IsDisposed) RunFrame(info, entity, fixedStep);
+                            if (IsDisposed || !Enable) return;
+                            if (!entity.IsDisposed && entity.Enable) RunFrame(info, entity);
                         }
                     }
                 }
             }
         }
 
-        private static void RunFrame(SystemInfo info, EcsEntity entity, bool fixedStep)
+        private static void RunFrame(SystemInfo info, EcsEntity entity)
         {
-            if (info.System is IFrameSystem system)
-            {
-                system.RunFrame(entity, fixedStep);
-            }
-            else
-            {
-                // 兼容直接实现 IEcsEntitySystem 的上游系统。
-                info.Action.Invoke(info.System, new object[] { entity });
-            }
+#if UNITY_EDITOR
+            bool profiling = SystemInfo.ProfileFrames;
+            long start = profiling ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+#endif
+            info.FrameHandler(entity);
 #if UNITY_EDITOR
             info.FrameCalls++;
+            if (profiling)
+            {
+                long ticks = System.Diagnostics.Stopwatch.GetTimestamp() - start;
+                info.ProfiledCalls++;
+                info.TotalTicks += ticks;
+                info.PeakTicks = Math.Max(info.PeakTicks, ticks);
+            }
 #endif
         }
     }
