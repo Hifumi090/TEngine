@@ -129,6 +129,13 @@ namespace GameLogic
             return tween.ToUniTask(TweenCancelBehaviour.KillAndCancelAwait, _tweenLifetime.Token);
         }
 
+        /// <summary>将 Utility.Tween 返回的动画 ID 绑定到本次 UI 显示周期。</summary>
+        protected UniTask PlayTweenAsync(long tweenId)
+        {
+            _tweenLifetime ??= new CancellationTokenSource();
+            return tweenId.ToUniTask(_tweenLifetime.Token);
+        }
+
         internal void CancelVisibleTweens()
         {
             CancelOwnTweens();
