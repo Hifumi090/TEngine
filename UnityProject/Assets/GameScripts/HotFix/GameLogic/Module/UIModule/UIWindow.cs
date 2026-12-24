@@ -312,11 +312,19 @@ namespace GameLogic
             }
         }
 
+        /// <summary>纯代码窗口可在 parent 下创建带 Canvas 的面板；默认仍加载窗口资源。</summary>
+        protected virtual GameObject CreateRuntimePanel(Transform parent) => null;
+
         internal async UniTaskVoid InternalLoad(string location, Action<UIWindow> prepareCallback, bool isAsync, System.Object[] userDatas)
         {
             _prepareCallback = prepareCallback;
             this._userDatas = userDatas;
-            if (!FromResources)
+            var runtimePanel = CreateRuntimePanel(UIModule.UIRoot);
+            if (runtimePanel != null)
+            {
+                Handle_Completed(runtimePanel);
+            }
+            else if (!FromResources)
             {
                 if (isAsync)
                 {

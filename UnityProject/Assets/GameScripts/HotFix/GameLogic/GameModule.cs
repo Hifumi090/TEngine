@@ -57,6 +57,10 @@ public class GameModule
 
     private static UIModule _ui;
 
+    public static GuideModule Guide => _guide ??= new GuideModule();
+
+    private static GuideModule _guide;
+
     /// <summary>
     /// 获取场景模块。
     /// </summary>
@@ -96,6 +100,7 @@ public class GameModule
     public static void Shutdown()
     {
         Log.Info("GameModule Shutdown");
+        _guide?.Stop();
         ClearCache();
     }
 
@@ -110,6 +115,7 @@ public class GameModule
         _resource = null;
         _audio = null;
         _ui = null;
+        _guide = null;
         _scene = null;
         _timer = null;
         _localization = null;

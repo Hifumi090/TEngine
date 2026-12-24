@@ -81,6 +81,7 @@ crashlytics-build.properties
 /.idea/
 
 # Local workflow evidence, approvals, and Python caches
+/Tools/unity.exe
 /.codex/runs/
 /.codex/.venv/
 /.codex/**/__pycache__/
