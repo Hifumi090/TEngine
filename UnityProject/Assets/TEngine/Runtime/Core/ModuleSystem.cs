@@ -46,17 +46,28 @@ namespace TEngine
         /// </summary>
         public static void Shutdown()
         {
+            List<Exception> errors = null;
             for (LinkedListNode<Module> current = _modules.Last; current != null; current = current.Previous)
             {
-                current.Value.Shutdown();
+                try
+                {
+                    current.Value.Shutdown();
+                }
+                catch (Exception error)
+                {
+                    (errors ??= new List<Exception>()).Add(error);
+                }
             }
 
             _modules.Clear();
             _moduleMaps.Clear();
             _updateModules.Clear();
             _updateExecuteList.Clear();
+            _isExecuteListDirty = false;
+            Utility.Unity.ResetUpdateDriver();
             MemoryPool.ClearAll();
             Utility.Marshal.FreeCachedHGlobal();
+            if (errors != null) throw new AggregateException("Module shutdown failed.", errors).Flatten();
         }
 
         /// <summary>

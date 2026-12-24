@@ -96,7 +96,14 @@ public class GameModule
     public static void Shutdown()
     {
         Log.Info("GameModule Shutdown");
-            
+        ClearCache();
+    }
+
+#if UNITY_EDITOR
+    [UnityEngine.RuntimeInitializeOnLoadMethod(UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
+#endif
+    private static void ClearCache()
+    {
         _debugger = null;
         _fsm = null;
         _procedure = null;

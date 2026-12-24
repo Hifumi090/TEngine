@@ -313,6 +313,8 @@ namespace TEngine
 
             #endregion
 
+            internal static void ResetUpdateDriver() => _updateDriver = null;
+
             private static void _MakeEntity()
             {
                 if (_updateDriver != null)

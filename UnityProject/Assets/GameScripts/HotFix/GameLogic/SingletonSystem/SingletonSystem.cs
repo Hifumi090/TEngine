@@ -332,6 +332,7 @@ namespace GameLogic
             _updateDriver.RemoveOnDrawGizmosListener(OnDrawGizmos);
             _updateDriver.RemoveOnDrawGizmosSelectedListener(OnDrawGizmosSelected);
 #endif
+            _updateDriver = null;
         }
 
         private static void OnUpdate()

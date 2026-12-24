@@ -157,6 +157,14 @@ namespace TEngine
         {
             Application.lowMemory -= OnLowMemory;
             StopAllCoroutines();
+#if UNITY_EDITOR
+            // 禁用域重载时静态模块和固定帧订阅会跨 Play 会话保留。
+            if (_instance == this && UnityEditor.EditorSettings.enterPlayModeOptionsEnabled &&
+                (UnityEditor.EditorSettings.enterPlayModeOptions & UnityEditor.EnterPlayModeOptions.DisableDomainReload) != 0)
+            {
+                ModuleSystem.Shutdown();
+            }
+#endif
         }
 
         private void OnDestroy()

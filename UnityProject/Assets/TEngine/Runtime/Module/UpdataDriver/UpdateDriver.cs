@@ -334,10 +334,9 @@ namespace TEngine
 
             private void OnDestroy()
             {
-                if (DestroyEvent != null)
-                {
-                    DestroyEvent();
-                }
+                var listeners = DestroyEvent;
+                DestroyEvent = null;
+                listeners?.Invoke();
             }
 
             [Conditional("UNITY_EDITOR")]
@@ -442,6 +441,10 @@ namespace TEngine
 
             public void Release()
             {
+#if UNITY_EDITOR
+                // 快速退出 Play Mode 时模块可能先于 GameObject 释放，不能丢掉 GameApp 的清理回调。
+                OnDestroy();
+#endif
                 UpdateEvent = null;
                 FixedUpdateEvent = null;
                 LateUpdateEvent = null;
